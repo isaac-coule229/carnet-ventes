@@ -30,34 +30,97 @@ button,.btn{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px
 .item:last-child{border:0}.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .acts .btn,.acts button{padding:8px 12px}.ok{background:var(--ac);color:var(--acx)}
 nav{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav:empty{display:none}
 nav button{background:none;border-radius:0;padding:12px 4px;font-size:13px;color:var(--mut)}
 nav button.on{color:var(--ac);font-weight:700}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center}
 #toast.show{opacity:1}
+#msg{min-height:20px;font-size:14px;color:var(--wr);margin:6px 0}
+.link{background:none;color:var(--mut);text-decoration:underline;padding:8px}
 </style></head>
 <body>
 <main id="app"></main>
 <nav id="nav"></nav>
 <div id="toast"></div>
 <script>
-const K="carnet-v1";
-let S={products:[],sales:[]};
-try{const r=localStorage.getItem(K);if(r)S=JSON.parse(r)}catch(e){}
-const save=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+const URL_="https://osjuhhtbsduwucucnkkr.supabase.co",KEY="sb_publishable_y_bgCjHF1Yw0QsmIzNoI5w_DAnl0kIS";
+const PAY_NUM="",PRIX="1 500 FCFA";
+const AK="carnet-auth",LOW=3;
+let A=null,P=null,S={products:[],sales:[]},tab="home",paid=true,mode="login",loading=false,loadErr="";
+try{A=JSON.parse(localStorage.getItem(AK))}catch(e){A=null}
+const saveAuth=()=>{try{A?localStorage.setItem(AK,JSON.stringify(A)):localStorage.removeItem(AK)}catch(e){}};
 const $=s=>document.querySelector(s);
 const fmt=n=>Math.round(n).toLocaleString("fr-FR")+" FCFA";
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-let tab="home",paid=true;
-const LOW=3;
-
-function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2000)}
+const today=()=>new Date().toISOString().slice(0,10);
+const active=()=>!!P&&P.actif_jusqu>=today();
+const frDate=d=>d.split("-").reverse().join("/");
+function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2600)}
+function setMsg(m){const e=$("#msg");if(e)e.textContent=m}
+function frErr(m){
+  if(/invalid login/i.test(m))return "Numéro ou mot de passe incorrect";
+  if(/already registered|already been registered/i.test(m))return "Ce compte existe déjà : appuie sur « Se connecter »";
+  if(/failed to fetch|network/i.test(m))return "Pas de connexion internet";
+  if(/password/i.test(m))return "Mot de passe trop faible : au moins 6 caractères";
+  return m;
+}
+function toEmail(v){
+  v=v.trim().toLowerCase();
+  if(v.includes("@"))return v;
+  const d=v.replace(/\D/g,"");
+  return d.length>=8?d+"@tel.carnet-ventes.app":"";
+}
+function setSession(d){A={access_token:d.access_token,refresh_token:d.refresh_token,expires_at:Date.now()+(d.expires_in-60)*1000};saveAuth()}
+async function authCall(path,body){
+  const r=await fetch(URL_+"/auth/v1/"+path,{method:"POST",headers:{apikey:KEY,"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.msg||d.error_description||d.message||"Erreur");
+  return d;
+}
+async function api(path,opt={}){
+  if(A&&Date.now()>A.expires_at){
+    try{setSession(await authCall("token?grant_type=refresh_token",{refresh_token:A.refresh_token}))}
+    catch(e){logout();throw new Error("Session expirée, reconnecte-toi")}
+  }
+  const r=await fetch(URL_+"/rest/v1/"+path,{method:opt.method||"GET",headers:{apikey:KEY,Authorization:"Bearer "+A.access_token,"Content-Type":"application/json",Prefer:"return=representation"},body:opt.body?JSON.stringify(opt.body):undefined});
+  const d=await r.json().catch(()=>null);
+  if(!r.ok)throw new Error((d&&d.message)||"Erreur réseau");
+  return d;
+}
+async function doAuth(){
+  const em=toEmail($("#lid").value),pw=$("#lpw").value;
+  if(!em)return setMsg("Entre un numéro de téléphone (8 chiffres ou plus) ou un e-mail");
+  if(pw.length<6)return setMsg("Le mot de passe doit avoir au moins 6 caractères");
+  setMsg("Un instant…");
+  try{
+    let d;
+    if(mode==="signup"){
+      d=await authCall("signup",{email:em,password:pw});
+      if(!d.access_token)d=await authCall("token?grant_type=password",{email:em,password:pw});
+    }else d=await authCall("token?grant_type=password",{email:em,password:pw});
+    setSession(d);await boot();
+  }catch(e){setMsg(frErr(e.message))}
+}
+function logout(){A=null;P=null;S={products:[],sales:[]};tab="home";saveAuth();render()}
+async function boot(){
+  loading=true;loadErr="";render();
+  try{
+    let p=await api("profiles?select=actif_jusqu,email");
+    if(!p.length){await new Promise(r=>setTimeout(r,1000));p=await api("profiles?select=actif_jusqu,email")}
+    P=p[0]||null;
+    if(active()){
+      const [pd,sl]=await Promise.all([api("products?select=*&order=created_at"),api("sales?select=*&order=created_at")]);
+      S.products=pd;S.sales=sl.map(s=>({...s,t:Date.parse(s.created_at)}));
+    }
+  }catch(e){loadErr=e.message}
+  loading=false;render();
+}
 function debts(){
   const g={};
   S.sales.filter(s=>!s.paid).forEach(s=>{
     const k=s.client.trim().toLowerCase();
-    g[k]=g[k]||{client:s.client.trim(),phone:"",total:0,n:0};
-    g[k].total+=s.price*s.qty;g[k].n++;
+    g[k]=g[k]||{client:s.client.trim(),phone:"",total:0,n:0,ids:[]};
+    g[k].total+=s.price*s.qty;g[k].n++;g[k].ids.push(s.id);
     if(s.phone)g[k].phone=s.phone;
   });
   return Object.values(g).sort((a,b)=>b.total-a.total);
@@ -69,21 +132,44 @@ function wa(d){
   return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
 }
 
+function viewLogin(){
+  const su=mode==="signup";
+  return `<h1>📒 Mon carnet de ventes</h1><div class="card">
+  <div class="seg"><button class="${su?"":"on"}" onclick="setMode('login')">Se connecter</button><button class="${su?"on":""}" onclick="setMode('signup')">Créer un compte</button></div>
+  <label>Numéro de téléphone (ou e-mail)</label><input id="lid" type="text" inputmode="tel" autocomplete="username" placeholder="Ex. : 0197000000">
+  <label>Mot de passe</label><input id="lpw" type="password" autocomplete="${su?"new-password":"current-password"}" placeholder="Au moins 6 caractères">
+  <div id="msg"></div>
+  <button class="big" onclick="doAuth()">${su?"Créer mon compte":"Se connecter"}</button>
+  ${su?`<p class="mut">14 jours d’essai gratuit, sans payer. Note bien ton mot de passe : il ne peut pas être récupéré par e-mail.</p>`:""}</div>`;
+}
+function setMode(m){mode=m;render()}
+function viewPay(){
+  const num=PAY_NUM.replace(/\D/g,"");
+  const wl=num?`https://wa.me/229${num.replace(/^229/,"")}?text=${encodeURIComponent("Bonjour, j’ai payé mon abonnement au carnet de ventes.")}`:"";
+  return `<h1>📒 Abonnement terminé</h1><div class="card">
+  <p>${P?`Ton abonnement a pris fin le ${frDate(P.actif_jusqu)}.`:"Ton compte n’est pas encore prêt."}</p>
+  <p>Pour continuer, envoie <b>${PRIX}</b> par Mobile Money${PAY_NUM?` au <b>${esc(PAY_NUM)}</b>`:""}, puis préviens-moi${PAY_NUM?" sur WhatsApp":""}. Tes données sont gardées : tu les retrouves dès que ton compte est réactivé.</p>
+  ${wl?`<a class="btn ok" style="width:100%;box-sizing:border-box" href="${wl}" target="_blank" rel="noopener">J’ai payé : prévenir sur WhatsApp</a>`:""}
+  <button class="big" onclick="boot()">Vérifier mon abonnement</button>
+  <button class="link" style="width:100%" onclick="logout()">Se déconnecter</button></div>`;
+}
+function viewErr(){return `<h1>📒 Mon carnet de ventes</h1><div class="card"><p class="warn">${esc(loadErr)}</p><button class="big" onclick="boot()">Réessayer</button><button class="link" style="width:100%" onclick="logout()">Se déconnecter</button></div>`}
+
 function viewHome(){
   const t0=new Date();t0.setHours(0,0,0,0);
-  const today=S.sales.filter(s=>s.t>=t0.getTime()).reduce((a,s)=>a+s.price*s.qty,0);
+  const td=S.sales.filter(s=>s.t>=t0.getTime()).reduce((a,s)=>a+s.price*s.qty,0);
   const owed=debts().reduce((a,d)=>a+d.total,0);
   const low=S.products.filter(p=>p.qty<=LOW);
   const last=S.sales.slice(-5).reverse();
   return `<h1>📒 Mon carnet de ventes</h1>
-  <div class="stats"><div class="stat"><small>Ventes du jour</small><b>${fmt(today)}</b></div>
+  <div class="stats"><div class="stat"><small>Ventes du jour</small><b>${fmt(td)}</b></div>
   <div class="stat"><small>Dettes en cours</small><b class="${owed?"warn":""}">${fmt(owed)}</b></div></div>
   <button class="big" onclick="go('sale')">+ Nouvelle vente</button>
   ${low.length?`<div class="card" style="margin-top:12px"><b class="warn">Stock bas</b>${low.map(p=>`<div class="mut">${esc(p.name)} : ${p.qty} restant${p.qty>1?"s":""}</div>`).join("")}</div>`:""}
   <h2 style="margin-top:18px">Dernières ventes</h2>
-  <div class="card">${last.length?last.map(s=>`<div class="item"><div>${esc(s.name)} × ${s.qty}<div class="mut">${s.paid?"Payé":"À crédit : "+esc(s.client)}</div></div><b>${fmt(s.price*s.qty)}</b></div>`).join(""):`<div class="mut">Aucune vente pour l’instant. Enregistre la première !</div>`}</div>`;
+  <div class="card">${last.length?last.map(s=>`<div class="item"><div>${esc(s.name)} × ${s.qty}<div class="mut">${s.paid?"Payé":"À crédit : "+esc(s.client)}</div></div><b>${fmt(s.price*s.qty)}</b></div>`).join(""):`<div class="mut">Aucune vente pour l’instant. Enregistre la première !</div>`}</div>
+  <p class="mut" style="text-align:center">Abonnement actif jusqu’au ${frDate(P.actif_jusqu)}<br><button class="link" onclick="logout()">Se déconnecter</button></p>`;
 }
-
 function viewSale(){
   return `<h2>Nouvelle vente</h2><div class="card">
   <label>Article du stock</label>
@@ -96,36 +182,35 @@ function viewSale(){
   <label>Téléphone WhatsApp (facultatif)</label><input id="sph" type="tel" inputmode="tel" placeholder="Pour les rappels"></div>
   <button class="big" onclick="addSale()">Enregistrer la vente</button></div>`;
 }
-function pick(){
-  const p=S.products.find(x=>x.id===$("#sp").value);
-  if(p){$("#sn").value=p.name;$("#spr").value=p.price}
-}
-function setPaid(v){
-  paid=v;$("#bp").classList.toggle("on",v);$("#bc").classList.toggle("on",!v);$("#cr").hidden=v;
-}
-function addSale(){
+function pick(){const p=S.products.find(x=>x.id===$("#sp").value);if(p){$("#sn").value=p.name;$("#spr").value=p.price}}
+function setPaid(v){paid=v;$("#bp").classList.toggle("on",v);$("#bc").classList.toggle("on",!v);$("#cr").hidden=v}
+async function addSale(){
   const name=$("#sn").value.trim(),price=+$("#spr").value,qty=+$("#sq").value;
-  const client=$("#sc")?$("#sc").value.trim():"";
+  const client=$("#sc")?$("#sc").value.trim():"",phone=$("#sph")?$("#sph").value.trim():"";
   if(!name||!(price>0)||!(qty>0))return toast("Remplis l’article, le prix et la quantité");
   if(!paid&&!client)return toast("Indique le nom du client");
   const p=S.products.find(x=>x.id===$("#sp").value);
-  if(p)p.qty=Math.max(0,p.qty-qty);
-  S.sales.push({id:uid(),t:Date.now(),name,qty,price,paid,client,phone:$("#sph")?$("#sph").value.trim():""});
-  save();paid=true;go("home");toast("Vente enregistrée ✓");
+  try{
+    const r=await api("sales",{method:"POST",body:{name,qty,price,paid,client,phone}});
+    S.sales.push({...r[0],t:Date.parse(r[0].created_at)});
+    if(p){p.qty=Math.max(0,p.qty-qty);await api("products?id=eq."+p.id,{method:"PATCH",body:{qty:p.qty}})}
+    paid=true;go("home");toast("Vente enregistrée ✓");
+  }catch(e){toast(frErr(e.message))}
 }
-
 function viewDebts(){
   const d=debts();
   return `<h2>Dettes des clients</h2>`+(d.length?d.map((x,i)=>`<div class="card"><div class="item" style="border:0;padding:0 0 10px"><div><b>${esc(x.client)}</b><div class="mut">${x.n} vente${x.n>1?"s":""} à crédit</div></div><b class="warn">${fmt(x.total)}</b></div>
   <div class="acts"><a class="btn ok" href="${wa(x)}" target="_blank" rel="noopener">Rappeler</a><button onclick="settle(${i})">Il a payé</button></div></div>`).join(""):`<div class="card mut">Personne ne te doit d’argent. 🎉</div>`);
 }
-function settle(i){
+async function settle(i){
   const d=debts()[i];if(!d)return;
   if(!confirm(`Marquer toutes les dettes de ${d.client} comme payées ?`))return;
-  S.sales.forEach(s=>{if(!s.paid&&s.client.trim().toLowerCase()===d.client.toLowerCase())s.paid=true});
-  save();render();toast("Dette réglée ✓");
+  try{
+    await api("sales?id=in.("+d.ids.join(",")+")",{method:"PATCH",body:{paid:true}});
+    S.sales.forEach(s=>{if(d.ids.includes(s.id))s.paid=true});
+    render();toast("Dette réglée ✓");
+  }catch(e){toast(frErr(e.message))}
 }
-
 function viewStock(){
   return `<h2>Stock</h2><div class="card"><label>Nouveau produit</label><input id="pn" placeholder="Nom du produit">
   <div class="row"><div><input id="pp" type="number" inputmode="numeric" placeholder="Prix"></div><div><input id="pq" type="number" inputmode="numeric" placeholder="Quantité"></div></div>
@@ -133,19 +218,30 @@ function viewStock(){
   <div class="card">${S.products.length?S.products.map(p=>`<div class="item"><div><b>${esc(p.name)}</b><div class="mut">${fmt(p.price)}</div></div>
   <div class="acts"><button onclick="qty('${p.id}',-1)">−</button><b class="${p.qty<=LOW?"warn":""}" style="min-width:28px;text-align:center;align-self:center">${p.qty}</b><button onclick="qty('${p.id}',1)">+</button></div></div>`).join(""):`<div class="mut">Ton stock est vide. Ajoute tes produits ci-dessus.</div>`}</div>`;
 }
-function addProd(){
+async function addProd(){
   const name=$("#pn").value.trim(),price=+$("#pp").value,q=+$("#pq").value||0;
   if(!name||!(price>0))return toast("Indique le nom et le prix");
-  S.products.push({id:uid(),name,price,qty:q});save();render();toast("Produit ajouté ✓");
+  try{const r=await api("products",{method:"POST",body:{name,price,qty:q}});S.products.push(r[0]);render();toast("Produit ajouté ✓")}
+  catch(e){toast(frErr(e.message))}
 }
-function qty(id,d){const p=S.products.find(x=>x.id===id);if(p){p.qty=Math.max(0,p.qty+d);save();render()}}
+async function qty(id,d){
+  const p=S.products.find(x=>x.id===id);if(!p)return;
+  const old=p.qty;p.qty=Math.max(0,old+d);render();
+  try{await api("products?id=eq."+id,{method:"PATCH",body:{qty:p.qty}})}
+  catch(e){p.qty=old;render();toast(frErr(e.message))}
+}
 
 const TABS=[["home","🏠","Accueil"],["sale","➕","Vente"],["debts","💬","Dettes"],["stock","📦","Stock"]];
 function go(t){tab=t;render();window.scrollTo(0,0)}
 function render(){
-  $("#app").innerHTML=({home:viewHome,sale:viewSale,debts:viewDebts,stock:viewStock})[tab]();
-  $("#nav").innerHTML=TABS.map(t=>`<button class="${t[0]===tab?"on":""}" onclick="go('${t[0]}')">${t[1]}<br>${t[2]}</button>`).join("");
+  const app=$("#app"),nav=$("#nav");
+  if(!A){nav.innerHTML="";app.innerHTML=viewLogin();return}
+  if(loading){nav.innerHTML="";app.innerHTML='<p class="mut" style="text-align:center;margin-top:40vh">Chargement…</p>';return}
+  if(loadErr){nav.innerHTML="";app.innerHTML=viewErr();return}
+  if(!active()){nav.innerHTML="";app.innerHTML=viewPay();return}
+  app.innerHTML=({home:viewHome,sale:viewSale,debts:viewDebts,stock:viewStock})[tab]();
+  nav.innerHTML=TABS.map(t=>`<button class="${t[0]===tab?"on":""}" onclick="go('${t[0]}')">${t[1]}<br>${t[2]}</button>`).join("");
 }
-render();
+if(A)boot();else render();
 if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 </script></body></html>
