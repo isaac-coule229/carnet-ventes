@@ -2,6 +2,10 @@
 <html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mon carnet de ventes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f7a4d">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--bg:#faf7f2;--card:#fff;--tx:#1d2a24;--mut:#6b756f;--ac:#0f7a4d;--acx:#fff;--wr:#c2410c;--bd:#e6e0d5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181a;--card:#1e2427;--tx:#eef2ef;--mut:#9aa5a0;--ac:#34c183;--acx:#0b1a13;--wr:#fb923c;--bd:#2c3438;color-scheme:dark}}
@@ -143,4 +147,5 @@ function render(){
   $("#nav").innerHTML=TABS.map(t=>`<button class="${t[0]===tab?"on":""}" onclick="go('${t[0]}')">${t[1]}<br>${t[2]}</button>`).join("");
 }
 render();
+if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 </script></body></html>
