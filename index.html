@@ -148,10 +148,27 @@ function viewPay(){
   const wl=num?`https://wa.me/229${num.replace(/^229/,"")}?text=${encodeURIComponent("Bonjour, j’ai payé mon abonnement au carnet de ventes.")}`:"";
   return `<h1>📒 Abonnement terminé</h1><div class="card">
   <p>${P?`Ton abonnement a pris fin le ${frDate(P.actif_jusqu)}.`:"Ton compte n’est pas encore prêt."}</p>
-  <p>Pour continuer, envoie <b>${PRIX}</b> par Mobile Money${PAY_NUM?` au <b>${esc(PAY_NUM)}</b>`:""}, puis préviens-moi${PAY_NUM?" sur WhatsApp":""}. Tes données sont gardées : tu les retrouves dès que ton compte est réactivé.</p>
+  <p>Pour continuer, paie <b>${PRIX}</b> par Mobile Money (MTN ou Moov) avec le bouton ci-dessous. Ton compte se rouvre tout seul. Tes données sont gardées.</p>
+  <button id="bpay" class="big" onclick="payer()">Payer ${PRIX} par Mobile Money</button>
+  ${PAY_NUM?`<p class="mut">Un souci ? Envoie ${PRIX} au <b>${esc(PAY_NUM)}</b>, puis préviens-moi sur WhatsApp.</p>`:""}
   ${wl?`<a class="btn ok" style="width:100%;box-sizing:border-box" href="${wl}" target="_blank" rel="noopener">J’ai payé : prévenir sur WhatsApp</a>`:""}
   <button class="big" onclick="boot()">Vérifier mon abonnement</button>
   <button class="link" style="width:100%" onclick="logout()">Se déconnecter</button></div>`;
+}
+async function payer(){
+  const b=$("#bpay");
+  if(b){b.disabled=true;b.textContent="Un instant…"}
+  try{
+    if(A&&Date.now()>A.expires_at){setSession(await authCall("token?grant_type=refresh_token",{refresh_token:A.refresh_token}))}
+    const r=await fetch(URL_+"/functions/v1/payer",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+A.access_token,"Content-Type":"application/json"},body:"{}"});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.url)throw new Error(d.error||"Paiement indisponible");
+    window.location.href=d.url;
+  }catch(e){toast(frErr(e.message));if(b){b.disabled=false;b.textContent="Payer "+PRIX+" par Mobile Money"}}
+}
+async function apresPaiement(){
+  for(let i=0;i<6&&!active();i++){await new Promise(r=>setTimeout(r,3000));await boot()}
+  if(active())toast("Abonnement activé ✓")
 }
 function viewErr(){return `<h1>📒 Mon carnet de ventes</h1><div class="card"><p class="warn">${esc(loadErr)}</p><button class="big" onclick="boot()">Réessayer</button><button class="link" style="width:100%" onclick="logout()">Se déconnecter</button></div>`}
 
@@ -242,6 +259,6 @@ function render(){
   app.innerHTML=({home:viewHome,sale:viewSale,debts:viewDebts,stock:viewStock})[tab]();
   nav.innerHTML=TABS.map(t=>`<button class="${t[0]===tab?"on":""}" onclick="go('${t[0]}')">${t[1]}<br>${t[2]}</button>`).join("");
 }
-if(A)boot();else render();
+if(A){boot().then(()=>{if(/status=approved/.test(location.search)&&!active()){history.replaceState(null,"",location.pathname);apresPaiement()}})}else render();
 if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 </script></body></html>
