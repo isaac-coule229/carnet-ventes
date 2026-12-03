@@ -108,6 +108,7 @@ async function boot(){
     let p=await api("profiles?select=actif_jusqu,email");
     if(!p.length){await new Promise(r=>setTimeout(r,1000));p=await api("profiles?select=actif_jusqu,email")}
     P=p[0]||null;
+    if(!active()){try{await verifierPaiement();p=await api("profiles?select=actif_jusqu,email");P=p[0]||null}catch(e){}}
     if(active()){
       const [pd,sl]=await Promise.all([api("products?select=*&order=created_at"),api("sales?select=*&order=created_at")]);
       S.products=pd;S.sales=sl.map(s=>({...s,t:Date.parse(s.created_at)}));
@@ -155,6 +156,11 @@ function viewPay(){
   <button class="big" onclick="boot()">Vérifier mon abonnement</button>
   <button class="link" style="width:100%" onclick="logout()">Se déconnecter</button></div>`;
 }
+async function verifierPaiement(){
+  if(A&&Date.now()>A.expires_at){setSession(await authCall("token?grant_type=refresh_token",{refresh_token:A.refresh_token}))}
+  const r=await fetch(URL_+"/functions/v1/verifier",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+A.access_token,"Content-Type":"application/json"},body:"{}"});
+  return r.ok?await r.json():null;
+}
 async function payer(){
   const b=$("#bpay");
   if(b){b.disabled=true;b.textContent="Un instant…"}
@@ -163,11 +169,12 @@ async function payer(){
     const r=await fetch(URL_+"/functions/v1/payer",{method:"POST",headers:{apikey:KEY,Authorization:"Bearer "+A.access_token,"Content-Type":"application/json"},body:"{}"});
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.url)throw new Error(d.error||"Paiement indisponible");
-    window.location.href=d.url;
+    try{localStorage.setItem("carnet-pay","1")}catch(e){}window.location.href=d.url;
   }catch(e){toast(frErr(e.message));if(b){b.disabled=false;b.textContent="Payer "+PRIX+" par Mobile Money"}}
 }
 async function apresPaiement(){
   for(let i=0;i<6&&!active();i++){await new Promise(r=>setTimeout(r,3000));await boot()}
+  try{localStorage.removeItem("carnet-pay")}catch(e){}
   if(active())toast("Abonnement activé ✓")
 }
 function viewErr(){return `<h1>📒 Mon carnet de ventes</h1><div class="card"><p class="warn">${esc(loadErr)}</p><button class="big" onclick="boot()">Réessayer</button><button class="link" style="width:100%" onclick="logout()">Se déconnecter</button></div>`}
@@ -259,6 +266,6 @@ function render(){
   app.innerHTML=({home:viewHome,sale:viewSale,debts:viewDebts,stock:viewStock})[tab]();
   nav.innerHTML=TABS.map(t=>`<button class="${t[0]===tab?"on":""}" onclick="go('${t[0]}')">${t[1]}<br>${t[2]}</button>`).join("");
 }
-if(A){boot().then(()=>{if(/status=approved/.test(location.search)&&!active()){history.replaceState(null,"",location.pathname);apresPaiement()}})}else render();
+if(A){boot().then(()=>{let f=false;try{f=localStorage.getItem("carnet-pay")==="1"}catch(e){}if(f&&!active())apresPaiement();else{try{localStorage.removeItem("carnet-pay")}catch(e){}}})}else render();
 if("serviceWorker" in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{})})}
 </script></body></html>
