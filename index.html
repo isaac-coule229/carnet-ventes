@@ -135,7 +135,11 @@ function wa(d){
 
 function viewLogin(){
   const su=mode==="signup";
-  return `<h1>📒 Mon carnet de ventes</h1><div class="card">
+  return `<h1>📒 Mon carnet de ventes</h1>
+  <div class="card"><b>Le carnet des petits commerçants</b>
+  <ul style="margin:8px 0 0;padding-left:20px"><li>Note tes <b>ventes</b> en 2 gestes</li><li>Suis tes <b>dettes</b> et rappelle tes clients sur WhatsApp</li><li>Surveille ton <b>stock</b></li></ul>
+  <p class="mut" style="margin:10px 0 0">14 jours gratuits, puis 500 FCFA par mois (Mobile Money). Tes données sont sauvegardées en ligne.</p></div>
+  <div class="card">
   <div class="seg"><button class="${su?"":"on"}" onclick="setMode('login')">Se connecter</button><button class="${su?"on":""}" onclick="setMode('signup')">Créer un compte</button></div>
   <label>Numéro de téléphone (ou e-mail)</label><input id="lid" type="text" inputmode="tel" autocomplete="username" placeholder="Ex. : 0197000000">
   <label>Mot de passe</label><input id="lpw" type="password" autocomplete="${su?"new-password":"current-password"}" placeholder="Au moins 6 caractères">
